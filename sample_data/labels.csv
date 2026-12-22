@@ -1,0 +1,9 @@
+mac,name,category
+a2:3c:11:5e:90:01,Demo iPhone,smartphone
+ca:77:20:4b:11:02,Demo Galaxy S21,smartphone
+3c:a9:f4:10:20:03,Demo Windows Laptop,laptop
+3c:07:54:aa:bb:04,Demo MacBook,laptop
+00:12:47:c0:ff:05,Demo Samsung TV,smart_tv
+3c:5a:b4:de:ad:06,Demo Chromecast,smart_tv
+24:0a:c4:3a:9f:07,Demo Smart Plug,iot
+30:ae:a4:77:88:08,Demo Smart Bulb,iot

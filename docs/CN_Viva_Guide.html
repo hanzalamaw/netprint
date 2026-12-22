@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>NetPrint · CN Viva Guide</title>
+<style>
+@page{size:A4;margin:12mm}
+*{box-sizing:border-box}
+body{font:11.5px/1.5 "Segoe UI",Arial,sans-serif;color:#17202e;margin:0 auto;max-width:190mm;padding:8px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+h1{font-size:24px;margin:0;color:#0b3d5c}h1 small{display:block;font-size:12px;color:#5b6b80;font-weight:400;margin-top:2px}
+h2{font-size:15px;margin:18px 0 6px;padding:5px 10px;background:#0b3d5c;color:#fff;border-radius:6px;break-after:avoid}
+h3{font-size:12.5px;margin:10px 0 4px;color:#0b3d5c;break-after:avoid}
+p{margin:4px 0}ul{margin:4px 0;padding-left:18px}li{margin:2px 0}
+table{width:100%;border-collapse:collapse;margin:6px 0;font-size:11px}
+th{background:#e6f0f7;text-align:left;padding:5px 7px;border:1px solid #c5d5e2}
+td{padding:5px 7px;border:1px solid #d5e0ea;vertical-align:top}
+tr{break-inside:avoid}tbody tr:nth-child(even) td{background:#f7fafc}
+code,.m{font-family:Consolas,monospace;font-size:10.5px;background:#eef3f8;padding:0 4px;border-radius:3px}
+.tip{border-left:4px solid #f59e0b;background:#fff8e6;padding:6px 10px;margin:8px 0;border-radius:0 6px 6px 0;break-inside:avoid}
+.ok{border-left-color:#10b981;background:#ecfdf5}
+.flow{display:flex;gap:6px;align-items:stretch;margin:8px 0;break-inside:avoid}
+.flow div{flex:1;border:1.5px solid #0b3d5c;border-radius:8px;padding:6px;text-align:center;font-size:10.5px;background:#f2f8fc}
+.flow b{display:block;color:#0b3d5c;font-size:11.5px}.flow i{align-self:center;font-style:normal;color:#0b3d5c;font-weight:700}
+pre{background:#0f172a;color:#d6e4f5;padding:8px 10px;border-radius:8px;font:10.5px/1.45 Consolas,monospace;margin:6px 0;white-space:pre-wrap;break-inside:avoid}
+.qa{break-inside:avoid;margin:5px 0;padding:6px 9px;border:1px solid #d5e0ea;border-radius:6px}.qa b{color:#0b3d5c}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pb{break-before:page}
+@media print{body{padding:0;font-size:11px}h2{margin-top:14px}}
+</style></head><body>
+
+<h1>NetPrint: Home-Lab Network Fingerprinter<small>CSC 319 Computer Networks · Viva preparation guide · every concept explained simply + where we use it</small></h1>
+<div class="tip ok"><b>Tip:</b> press <b>Ctrl+P → Save as PDF</b> to print this. About 8 pages.</div>
+
+<h2>1. The project in one minute</h2>
+<p><b>Problem:</b> on a home network you don't know what is connected (phones, TVs, smart plugs, strangers). <b>Our solution:</b> capture the network traffic, read only the <i>metadata</i> (never the encrypted content), and guess each device's type: <b>smartphone, laptop, smart TV, IoT</b>, with a <b>confidence score</b>. It flags <b>unknown devices</b>, gives a <b>privacy exposure score</b>, and shows everything as a live <b>3D network map</b> in the browser.</p>
+<table><thead><tr><th>Mode (top-right pills)</th><th>What it does</th></tr></thead><tbody>
+<tr><td><b>Live (Wireshark)</b></td><td>NetPrint starts Wireshark's own capture engine <code>dumpcap</code> and streams packets into the analyzer in real time. A button can also open the Wireshark window on the same adapter.</td></tr>
+<tr><td><b>Live (Direct)</b></td><td>NetPrint sniffs the adapter itself using Python <b>Scapy</b> + <b>Npcap</b>. Same result, no Wireshark needed.</td></tr>
+<tr><td><b>File Capture</b></td><td>Analyze saved <code>.pcap/.pcapng</code> files (made in Wireshark). Tick which files from the <code>captures/</code> folder to include.</td></tr>
+<tr><td><b>Sample Data</b></td><td>Synthetic (fake) captures to test that the pipeline works. Never use its accuracy in the report.</td></tr></tbody></table>
+
+<h2>2. How it works (data flow)</h2>
+<div class="flow"><div><b>1 Network</b>phones, TV, IoT on the Mobile Hotspot</div><i>→</i><div><b>2 Capture</b>Wireshark/dumpcap, Scapy+Npcap, or .pcap file</div><i>→</i><div><b>3 Extract</b>per-device features (MAC, DHCP, TTL, DNS, mDNS, SSDP, SNI)</div><i>→</i><div><b>4 Classify</b>rules + RandomForest → category + confidence</div><i>→</i><div><b>5 Show</b>3D map, alerts, privacy score, metrics</div></div>
+<ol><li>Every <b>source MAC address</b> = one device.</li><li>For each device we collect clues from packets (what it asked DHCP for, its TTL, which domains it looks up, which services it advertises).</li><li>Clues become <b>tokens</b> (e.g. <code>ttl_128</code>, <code>vc_msft</code>). Rules and the ML model vote on the category.</li><li>The score is the confidence; below 0.45 the device is shown as <b>uncertain</b> ("likely …") instead of a wrong guess.</li></ol>
+
+<h2>3. Project structure (what is where)</h2>
+<pre>netprint/
+├─ run.py                 start the app (opens http://localhost:8000)
+├─ server.py              FastAPI backend: every /api/... endpoint (overview, live, label, train, upload)
+├─ train.py classify.py detect.py capture.py make_sample_data.py     command-line tools
+├─ fp/                    THE BRAIN (Python)
+│   ├─ extract.py         Collector: packets → per-device features (DHCP, DNS, mDNS, SSDP, TLS SNI, TTL)
+│   ├─ live.py            live engine: Scapy sniffer OR Wireshark dumpcap stream, events, pps
+│   ├─ tokens.py          features → text tokens      ├─ rules.py   explainable rules with weights
+│   ├─ model.py           RandomForest + blend + cross-validation + confusion matrix
+│   ├─ naming.py          friendly names (hostname → "Samsung phone ·.112")
+│   ├─ baseline.py        known-device list + unknown-device detection
+│   ├─ privacy.py         privacy exposure score      ├─ oui.py   MAC → vendor lookup
+│   ├─ cache.py           parse big pcaps once        └─ config.py pipeline.py   paths, helpers
+├─ web/src/               FRONTEND (React + Three.js): App.jsx (pages), Scene.jsx (3D), styles.css
+├─ web/dist/              the built website served by server.py
+└─ captures/  labels.csv  data/baseline.json  models/model.joblib  output/  sample_data/  docs/
+   your .pcap   ground      known devices       trained model      results   fake test     this file
+   files        truth</pre>
+
+<h2>4. Roles of Wireshark, Cisco and NetPrint (the lab requirement)</h2>
+<table><thead><tr><th>Tool</th><th>Role in our project</th></tr></thead><tbody>
+<tr><td><b>Wireshark</b></td><td>The <b>ground-truth and evidence tool</b>. We use it to (1) capture real traffic and save <code>.pcap</code> files, (2) inspect packets (filters <code>dhcp</code>, <code>dns</code>, <code>mdns</code>, <code>ssdp</code>, <code>tls.handshake.type==1</code>) to prove each feature really exists, (3) find device MACs in <i>Statistics → Endpoints</i>, (4) validate NetPrint's answers with screenshots for the report. In <b>Live (Wireshark)</b> mode NetPrint literally uses Wireshark's capture engine (<code>dumpcap</code>).</td></tr>
+<tr><td><b>Cisco Packet Tracer</b></td><td>The <b>network design and simulation tool</b>: we draw the lab topology (ISP/router, switch, AP, PC, phone, TV, IoT), configure DHCP/DNS on the router and watch DHCP/ARP/DNS packets in <i>Simulation mode</i> to explain how the protocols work. It is a simulator, so it does not produce real device fingerprints; real traffic comes from the real hotspot lab.</td></tr>
+<tr><td><b>Cisco real gear (concept)</b></td><td><b>SPAN / port mirroring</b> copies traffic to the analyzer port; <b>Cisco ISE</b> does the same job as NetPrint (device profiling using DHCP, DNS, HTTP probes) in companies. We build a small version of that idea.</td></tr>
+<tr><td><b>NetPrint</b></td><td>Automates what a person would do in Wireshark by eye: reads the packets, extracts fingerprints, classifies devices and visualizes them.</td></tr></tbody></table>
+
+<h2 class="pb">5. Networking concepts used (simple + where in our project)</h2>
+<table><thead><tr><th style="width:17%">Concept</th><th style="width:45%">Simple explanation</th><th>How we use it</th></tr></thead><tbody>
+<tr><td><b>TCP/IP &amp; OSI layers</b></td><td>Network communication is stacked in layers: L2 Ethernet/Wi-Fi (MAC), L3 IP, L4 TCP/UDP, L7 apps (DNS, DHCP, HTTP, TLS).</td><td>We read headers from all layers: MAC (L2), TTL (L3), ports (L4), DHCP/DNS/mDNS/SSDP/SNI (L7).</td></tr>
+<tr><td><b>MAC address</b></td><td>48-bit hardware address of a network card, used inside one local network. First 3 bytes = <b>OUI</b> (maker).</td><td>Each source MAC = one device. OUI → vendor (<code>oui.py</code>, Wireshark's <code>manuf</code> file).</td></tr>
+<tr><td><b>Randomized (private) MAC</b></td><td>iOS 14+/Android 10+ use a fake per-network MAC. It is marked by the <b>locally-administered bit</b> (2nd-lowest bit of the first byte = 1).</td><td>Hides the vendor, so we flag <code>rand_mac</code> and rely on DHCP/DNS/mDNS instead. A rotated MAC can look like a "new" device.</td></tr>
+<tr><td><b>ARP</b></td><td>"Who has IP x.x.x.x?" broadcast; the owner replies with its MAC. Maps IP → MAC on a LAN.</td><td>Gives a device's IP address; counted as a device activity.</td></tr>
+<tr><td><b>IP &amp; TTL</b></td><td>TTL = Time To Live, a hop counter that drops by 1 at every router. Each OS starts at a different value.</td><td>Windows 128, Linux/Android/iOS/macOS 64, small embedded stacks often 255. We take the median and round up to 32/64/128/255. Only unicast packets are used (multicast mDNS is always 255).</td></tr>
+<tr><td><b>DHCP (DORA)</b></td><td>Automatic IP assignment: <b>D</b>iscover, <b>O</b>ffer, <b>R</b>equest, <b>A</b>ck, over UDP 67/68, first packets are broadcast.</td><td><b>Best fingerprint.</b> Option <b>55</b> (list of options the client asks for, in an OS-specific order), option <b>12</b> (hostname), option <b>60</b> (vendor class, e.g. <code>MSFT 5.0</code>). The device sending Offer/Ack is the router/gateway. This is why we reconnect devices while capturing.</td></tr>
+<tr><td><b>DNS</b></td><td>Translates names to IPs (UDP 53), normally unencrypted.</td><td>Domains tell the ecosystem (apple.com → Apple, <code>connectivitycheck.gstatic.com</code> → Android, netflix → TV). Also feeds the privacy score. DoH/DoT would hide it.</td></tr>
+<tr><td><b>mDNS</b></td><td>Multicast DNS: devices announce services on the LAN without a DNS server. UDP 5353, group 224.0.0.251, names end in <code>.local</code>.</td><td>Services like <code>_airplay._tcp</code>, <code>_googlecast._tcp</code>, <code>_hap._tcp</code> reveal TVs/Chromecast/HomeKit devices; hostnames reveal "Galaxy-A32".</td></tr>
+<tr><td><b>SSDP / UPnP</b></td><td>Discovery protocol on UDP 1900, group 239.255.255.250; devices send headers SERVER, USER-AGENT, ST, NT.</td><td>"MediaRenderer", "Samsung", "webOS" strings identify smart TVs and media devices.</td></tr>
+<tr><td><b>TCP vs UDP</b></td><td>TCP = reliable, connection-based (3-way handshake). UDP = fast, no connection.</td><td>DHCP/DNS/mDNS/SSDP/QUIC use UDP; HTTP/TLS use TCP. We count packets per protocol.</td></tr>
+<tr><td><b>TLS &amp; SNI</b></td><td>TLS encrypts web traffic. In the ClientHello the site name (<b>SNI</b>) is still sent in clear text (unless ECH).</td><td>We parse SNI bytes from TCP 443 to learn which sites a device contacts, never the encrypted content.</td></tr>
+<tr><td><b>QUIC / HTTP3</b></td><td>Encrypted transport over UDP 443 (used by Google, YouTube, Apple).</td><td>Counted as encrypted; hides names, so it limits fingerprinting (a stated limitation).</td></tr>
+<tr><td><b>HTTP</b></td><td>Unencrypted web protocol (port 80).</td><td>Host and User-Agent headers are read; cleartext share raises the privacy score.</td></tr>
+<tr><td><b>Gateway, NAT, hotspot</b></td><td>The router connects the LAN to the internet; NAT shares one public IP. Windows Mobile Hotspot makes your laptop the gateway (192.168.137.1).</td><td>Because all devices route <i>through</i> our laptop, we see their DNS/TLS. A gateway is detected by DHCP offers or by carrying ≥3 public source IPs.</td></tr>
+<tr><td><b>Hub / switch / SPAN</b></td><td>A hub repeats everything; a switch sends unicast only to the right port; a <b>SPAN/mirror port</b> copies traffic to a monitor.</td><td>Explains why a normal PC sees little; the hotspot or a mirror port fixes it.</td></tr>
+<tr><td><b>Wi-Fi sniffing</b></td><td>Wi-Fi traffic is encrypted per client (WPA2/WPA3 keys). <b>Promiscuous mode</b> only helps on wired/mirrored links; <b>monitor mode</b> captures raw 802.11 but needs special drivers.</td><td>Windows cards usually lack monitor mode, so we use the hotspot method. Normal Wi-Fi still shows broadcast/multicast (DHCP, ARP, mDNS, SSDP).</td></tr>
+<tr><td><b>Packet capture</b></td><td><b>pcap/pcapng</b> = file formats. <b>Npcap</b> = Windows capture driver (libpcap). <b>dumpcap</b> = Wireshark's capture engine; Wireshark GUI = dumpcap + protocol decoders. <b>Capture filter</b> (BPF) limits what is captured; <b>display filter</b> limits what you see.</td><td>Direct mode: Scapy → Npcap. Wireshark mode: dumpcap → pipe → Scapy parser. File mode: read .pcap/.pcapng.</td></tr></tbody></table>
+
+<h2>6. Fingerprinting and machine-learning concepts</h2>
+<table><thead><tr><th style="width:18%">Concept</th><th style="width:44%">Simple explanation</th><th>In our project</th></tr></thead><tbody>
+<tr><td><b>Device fingerprinting</b></td><td>Recognizing a device by how it behaves on the network, like a signature.</td><td>DHCP option list + TTL + DNS + mDNS + SSDP + vendor + hostname.</td></tr>
+<tr><td><b>Tokens / features</b></td><td>Each clue becomes a word (<code>ttl_128</code>, <code>opt55_252</code>, <code>mdns_airplay</code>, <code>dns_apple.com</code>).</td><td><code>fp/tokens.py</code>. A device = a bag of tokens.</td></tr>
+<tr><td><b>Rule engine</b></td><td>"If clue X then evidence for category Y with weight w." Explainable. Weights of several rules combine with <b>noisy-OR</b>: 1 − Π(1 − w).</td><td><code>fp/rules.py</code>, e.g. <code>MSFT 5.0</code> → laptop 0.70, Samsung model hostname → phone 0.85. The UI shows the reasons.</td></tr>
+<tr><td><b>Random Forest</b></td><td>Many decision trees, each trained on random data; they vote. Robust and works with small datasets.</td><td>300 trees, <code>class_weight=balanced</code>, trained on your labeled devices.</td></tr>
+<tr><td><b>Hybrid score</b></td><td>Blend of ML probability and rule evidence, rules get up to 50% say. Works even before training.</td><td><code>model.py blend()</code>. Result = category + <b>confidence</b>.</td></tr>
+<tr><td><b>Threshold / uncertain</b></td><td>Below the confidence threshold we refuse to claim a category.</td><td>Default 0.45 (slider). Shows "likely smartphone" instead of a wrong answer.</td></tr>
+<tr><td><b>Ground truth &amp; labels</b></td><td>The real type of each device, known by you.</td><td><code>labels.csv</code> (mac, name, category). Used only for training/testing, never for prediction.</td></tr>
+<tr><td><b>Honest testing</b></td><td>Never test on data you trained on. <b>Leave-one-session-out</b>: train on all captures but one, test on that one, repeat.</td><td>Needs 2+ capture sessions. With one session we warn the score is optimistic.</td></tr>
+<tr><td><b>Accuracy, precision, recall, F1</b></td><td>Accuracy = correct/all. Precision = of those predicted X, how many are really X. Recall = of real X, how many we found. F1 = balance of both.</td><td>Shown per class on the Model page.</td></tr>
+<tr><td><b>Confusion matrix</b></td><td>Table of actual vs predicted classes; the diagonal is correct.</td><td>Model page heatmap; shows which types get mixed up (e.g. laptop ↔ phone).</td></tr>
+<tr><td><b>Baseline &amp; unknown detection</b></td><td>Save the MACs of devices you trust; anything else is an alert. <b>Detection time</b> = seconds from capture start to the stranger's first packet.</td><td><code>baseline.py</code>, <code>data/baseline.json</code>, Alerts page, Live log.</td></tr>
+<tr><td><b>Privacy score (0-100)</b></td><td>How much a device exposes to an observer.</td><td>40×cleartext share + 10 plain DNS + 20×domain breadth + 20×tracker domains + 10 cleartext protocols. Low &lt;30, Medium 30-60, High &gt;60. It measures observable exposure, not proven leakage.</td></tr></tbody></table>
+
+<h2 class="pb">7. Software concepts used</h2>
+<table><thead><tr><th style="width:20%">Concept</th><th>Where / why</th></tr></thead><tbody>
+<tr><td><b>Python + Scapy</b></td><td>Scapy decodes packets (Ethernet, IP, UDP, DHCP, DNS…) and can sniff live. <code>Collector.feed(pkt)</code> updates one device's features per packet, so file and live modes share the same code.</td></tr>
+<tr><td><b>Threads</b></td><td>The live engine sniffs in a background thread while the web server answers requests; a lock protects the shared data.</td></tr>
+<tr><td><b>REST API (FastAPI)</b></td><td>The browser asks <code>/api/overview</code>, <code>/api/live/state</code>, <code>/api/label</code>… and gets JSON. The live view polls once per second.</td></tr>
+<tr><td><b>React + Three.js (3D)</b></td><td>React builds the pages; Three.js draws the 3D scene (gateway in the center, each device a shape/color by category, moving dots = packets, red ring = unknown device).</td></tr>
+<tr><td><b>Caching</b></td><td>Big pcaps are parsed once and stored in <code>output/cache</code>, so reopening them is instant.</td></tr>
+<tr><td><b>Pipes</b></td><td>In Wireshark mode, <code>dumpcap</code> writes pcap data to stdout and NetPrint reads that stream live (<code>dumpcap -P -w -</code>).</td></tr></tbody></table>
+
+<h2>8. Step-by-step: each mode</h2>
+<div class="two"><div><h3>Live (Wireshark / Direct)</h3><ol><li>Run the terminal <b>as Administrator</b>, <code>python run.py</code>.</li><li>Turn on Mobile Hotspot, join devices.</li><li>Pick the ★ adapter (192.168.137.1), press Start.</li><li>Reconnect each device (captures DHCP).</li><li>Watch devices appear as "identifying…" then resolve; label them (name + category); Stop. Session saved to <code>captures/live_*.pcap</code>.</li></ol></div>
+<div><h3>File Capture → train → alerts</h3><ol><li>Tick files from the captures folder.</li><li>Click a device, give it a name + category → "Save &amp; mark as known".</li><li>Model page → <b>Train model</b> (see accuracy + confusion matrix).</li><li>"Trust all current devices" to make the baseline.</li><li>Later captures show strangers on the Alerts page.</li></ol></div></div>
+
+<h2>9. Demo script for the viva (3 minutes)</h2>
+<ol><li>Show the topology made in <b>Cisco Packet Tracer</b> and explain DHCP/DNS/ARP in simulation.</li><li>Open <b>Wireshark</b>, filter <code>dhcp</code>, show option 55 / hostname of a phone.</li><li>Start <b>Live (Wireshark)</b> in NetPrint, reconnect a phone, watch it appear and get identified (point at confidence and the "reasons" chips).</li><li>Join a stranger's phone → red ring + alert + detection time.</li><li>Show the Model page (confusion matrix) and the Privacy page.</li><li>State limitations honestly (randomized MACs, encrypted DNS, small dataset).</li></ol>
+
+<h2>10. Likely viva questions (short answers)</h2>
+<div class="qa"><b>Q: Why can't Wireshark on normal Wi-Fi see other devices?</b> Wi-Fi traffic is encrypted per client and the card only passes frames for itself plus broadcast/multicast; monitor mode is needed to see more. We use the hotspot so our laptop is the gateway.</div>
+<div class="qa"><b>Q: Why is DHCP the strongest fingerprint?</b> Each OS asks for options in its own order (option 55) and sends its own hostname/vendor class; it happens at connect time in clear text.</div>
+<div class="qa"><b>Q: What is a randomized MAC and what does it break?</b> A private per-network MAC (locally administered bit = 1). It hides the vendor, so we depend on DHCP, DNS and mDNS clues. Rotation can create false "new device" alerts.</div>
+<div class="qa"><b>Q: Why combine rules and ML?</b> Rules work immediately and explain themselves; ML learns patterns from our data. Together they stay useful with very few devices.</div>
+<div class="qa"><b>Q: How do you avoid fooling yourself with accuracy?</b> Leave-one-session-out testing, report counts with percentages, never use the synthetic data for results, and show uncertain results as uncertain.</div>
+<div class="qa"><b>Q: What does TTL tell you?</b> The OS family's initial hop limit (Windows 128, most others 64). It can't separate iOS/Android/macOS, so it is only one clue.</div>
+<div class="qa"><b>Q: Do you read private data?</b> No. Only metadata (headers, names sent in clear). Payloads are encrypted and never decoded. Used only on our own authorized lab network.</div>
+<div class="qa"><b>Q: How does unknown-device detection work, and how fast is it?</b> Baseline = set of trusted MACs; a new MAC raises an alert. Detection time = first packet of the stranger minus capture start; in live mode it is typically a few seconds.</div>
+<div class="qa"><b>Q: How is NetPrint different from Wireshark?</b> Wireshark shows packets for a human to read. NetPrint automates the analysis: groups packets by device, extracts fingerprints, classifies, scores privacy, alerts and visualizes.</div>
+<div class="qa"><b>Q: What is the role of Cisco here?</b> Packet Tracer for topology design and simulating DHCP/DNS/ARP; Cisco SPAN/ISE are the enterprise equivalents of our mirrored capture and device profiling.</div>
+<div class="qa"><b>Q: What are the limitations?</b> Randomized MACs, encrypted DNS (DoH/DoT), QUIC/ECH hiding names, TTL ambiguity, few devices, rotating MACs, Wi-Fi visibility needing the hotspot.</div>
+<div class="qa"><b>Q: How would you improve it?</b> More devices and sessions, a fingerprint database (Fingerbank), JA3/TLS fingerprints, monitor-mode capture, per-device behavior over time.</div>
+
+<p style="margin-top:14px;color:#5b6b80;font-size:10px">Ethics: capture and analyze only networks and devices you own or have written permission to test.</p>
+</body></html>
