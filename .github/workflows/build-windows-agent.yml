@@ -1,0 +1,73 @@
+
+name: Build Windows NetPrint Agent
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-agent:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-agent.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-agent.txt pyinstaller
+
+      - name: Build Windows agent
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onefile --console --uac-admin `
+            --name NetPrintAgent `
+            --add-data "sample_data;sample_data" `
+            --collect-all scapy `
+            --collect-all sklearn `
+            --collect-all pandas `
+            --collect-all numpy `
+            --collect-all scipy `
+            --collect-all matplotlib `
+            --collect-all joblib `
+            --collect-all fastapi `
+            --collect-all uvicorn `
+            --hidden-import scapy.layers.dhcp `
+            --hidden-import scapy.layers.dns `
+            --hidden-import sklearn.ensemble._forest `
+            --hidden-import sklearn.feature_extraction.text `
+            agent_entry.py
+
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          Push-Location installer
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "NetPrintAgent.iss"
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { throw "Inno Setup failed" }
+
+      - name: Publish installer
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: netprint-agent-latest
+          name: NetPrint Windows Agent (latest build)
+          body: Windows 10/11 NetPrint capture agent.
+          files: installer/Output/NetPrintAgentSetup.exe
+          make_latest: true
+          overwrite_files: true
+          fail_on_unmatched_files: true
