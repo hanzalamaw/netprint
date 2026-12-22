@@ -290,7 +290,7 @@ function FilePicker({ files, picked, setPicked, refresh, setToast }) {
 const NAV = [["overview", "◉", "3D Overview"], ["devices", "▤", "Devices"], ["alerts", "⚠", "Alerts"], ["privacy", "◐", "Privacy"], ["model", "✦", "Model"], ["captures", "⇪", "Captures"]];
 
 export default function App() {
-  const [page, setPage] = useState("overview"), [mode, setMode] = useState("file"), [thr, setThr] = useState(0.45);
+  const [page, setPage] = useState("overview"), [mode, setMode] = useState("sample"), [thr, setThr] = useState(0.45);
   const [data, setData] = useState(null), [sel, setSel] = useState(null), [toast, setToast] = useState(""), [busy, setBusy] = useState(false), [loading, setLoading] = useState(true);
   const [allFiles, setAllFiles] = useState([]), [picked, setPicked] = useState([]), [filesReady, setFilesReady] = useState(false);
   const [live, setLive] = useState(null), [ifaces, setIfaces] = useState([]), [iface, setIface] = useState(""), [startBusy, setStartBusy] = useState(false);

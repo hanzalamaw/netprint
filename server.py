@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -327,9 +328,9 @@ def delete_capture(name: str):
     return {"ok": True}
 
 
-if DIST.exists():
+if DIST.exists() and os.environ.get("NETPRINT_AGENT_MODE") != "1":
     app.mount("/", StaticFiles(directory=DIST, html=True), name="web")
-else:
+elif not DIST.exists() and os.environ.get("NETPRINT_AGENT_MODE") != "1":
     @app.get("/", response_class=HTMLResponse)
     def _missing():
         return "<h3>web/dist not found - see README (cd web && npm install && npm run build)</h3>"

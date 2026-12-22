@@ -1,107 +1,58 @@
-# NetPrint — Streamlit Cloud + Windows Live Capture
+# NetPrint — React 3D frontend + Streamlit hosting + Windows live-capture agent
 
-This package adds a Streamlit-hosted dashboard while keeping the original NetPrint fingerprinting modules and the original React/FastAPI localhost dashboard in `web/` and `server.py`.
+## What changed in this build
 
-## Architecture
+The hosted app now renders the **original React + Three.js frontend** from `web/dist`, served by Streamlit static-file serving under `static/netprint/`. The Streamlit Python file is only a full-screen host shell; it no longer replaces the dashboard with Streamlit widgets.
 
-- **Streamlit Cloud:** sample-data demonstrations and uploaded PCAP/PCAPNG analysis.
-- **Windows 10/11 NetPrint Agent:** local-only service on `127.0.0.1:8765`. It enumerates adapters, runs Scapy/Npcap or Wireshark `dumpcap`, and performs classification on the laptop.
-- **Browser connection:** the Live Capture panel makes requests from the hosted HTTPS page to the user's loopback agent. The agent binds only to `127.0.0.1`, restricts CORS to Streamlit origins, and requires a random pairing token.
-- **Wireshark:** if installed, NetPrint detects `dumpcap.exe` and `Wireshark.exe`, captures through `dumpcap`, and can launch the Wireshark GUI on the selected adapter. Direct capture uses Scapy + Npcap.
+The original React frontend is preserved. Its existing `/api/*` calls are redirected in the hosted static entry page to `http://127.0.0.1:8765`, where the local Windows agent runs the original FastAPI backend. The API is protected by the per-installation pairing token.
 
-The cloud server does not receive raw live packets. The local browser panel reads summary data from the local agent. Uploaded PCAP files are processed by the Streamlit server.
+This means Sample Data, PCAP upload, the 3D overview, device inventory, alerts, privacy, training, Wireshark/dumpcap, and direct Scapy/Npcap capture all execute through the local agent on the user's computer. The Streamlit server does not access the visitor's Wi-Fi adapter.
 
-## A. Deploy the website
+## Deploy/update on Streamlit Community Cloud
 
-Streamlit Community Cloud deploys from a GitHub repository. It does not take a ZIP file directly as the app source.
+1. Extract this ZIP.
+2. Replace the files in your existing `hanzalamaw/netprint` GitHub repository with the extracted contents. Preserve the root layout; `streamlit_app.py` must remain in the repository root.
+3. Ensure the new `static/netprint/index.html` and `static/netprint/assets/` folder are committed. These files are essential for the original 3D frontend.
+4. Commit and push. Streamlit Community Cloud should redeploy automatically from `main`.
+5. Keep the existing app URL and entrypoint `streamlit_app.py`.
 
-1. Extract this ZIP on your computer.
-2. Create a **new public GitHub repository** (or use a private repository with Streamlit's GitHub access configured).
-3. Upload the **contents** of this ZIP to the repository root. `streamlit_app.py`, `requirements.txt`, `fp/`, `sample_data/`, and `server.py` must be at the root level — do not leave them nested inside another folder.
-4. Open <https://share.streamlit.io/> and sign in with GitHub.
-5. Create an app and select your repository, branch `main`, and entrypoint file `streamlit_app.py`.
-6. Deploy. The hosted app supports Sample Demo and Upload PCAP immediately.
+Streamlit static serving must remain enabled in `.streamlit/config.toml`.
 
-The app runs on Streamlit Community Cloud's Linux host. That host cannot access the browser visitor's Windows Wi-Fi adapter; Live Capture uses the separate local agent described below.
+## Build the Windows installer
 
-## B. Build the Windows installer automatically
+The GitHub Actions workflow `.github/workflows/build-windows-agent.yml` compiles `NetPrintAgent.exe` on a Windows runner and creates `NetPrintAgentSetup.exe`. It packages sample PCAPs and the original web build. The installer offers the official Wireshark/Npcap package as an optional prerequisite.
 
-The ZIP includes `.github/workflows/build-windows-agent.yml`. GitHub Actions builds the Windows executable and Inno Setup installer on a Windows runner, so you do not need Windows build tools installed locally.
+In GitHub, open **Actions → Build Windows NetPrint Agent**. When the run is green, open **Releases** and download `NetPrintAgentSetup.exe`.
 
-1. After uploading the files to GitHub, open the repository's **Actions** tab.
-2. Enable Actions if GitHub asks.
-3. Open **Build Windows NetPrint Agent**. It runs automatically after a push to `main`; you can also select **Run workflow**.
-4. When the run finishes successfully, open the repository's **Releases** page. The workflow publishes `NetPrintAgentSetup.exe` in the release named **NetPrint Windows Agent (latest build)**.
+The frontend's installer link points to:
 
-The installer is unsigned. Windows SmartScreen may show an unfamiliar-app warning. Only run the build from your own repository after checking the source.
+`https://github.com/hanzalamaw/netprint/releases/latest/download/NetPrintAgentSetup.exe`
 
-## C. Add the installer download button to Streamlit
+## How a user connects
 
-After the first GitHub Release exists, use this download URL (replace the owner and repository):
+1. Open the Streamlit-hosted NetPrint page on the Windows laptop.
+2. Download and install NetPrint Agent; approve the Windows driver/UAC prompts as needed.
+3. Launch NetPrint Agent and keep its console open. Copy the one-time pairing token shown there.
+4. Paste the token into the connection panel in the hosted 3D dashboard.
+5. Allow the browser's Local Network / Loopback permission if prompted.
+6. Use Sample Data, File Capture, Live (Wireshark), or Live (Direct) from the original dashboard.
 
-`https://github.com/YOUR_GITHUB_USERNAME/YOUR_REPOSITORY/releases/latest/download/NetPrintAgentSetup.exe`
+The token is stored in browser session storage for that tab. The API binds to `127.0.0.1` only and rejects unauthenticated `/api/*` requests.
 
-In Streamlit Community Cloud:
+## Local development
 
-1. Open your app's **Settings → Secrets**.
-2. Add:
-
-```toml
-NETPRINT_AGENT_DOWNLOAD_URL = "https://github.com/YOUR_GITHUB_USERNAME/YOUR_REPOSITORY/releases/latest/download/NetPrintAgentSetup.exe"
-```
-
-3. Save the secret and reboot the app. The Windows Agent download button will appear in **Live Wi-Fi Capture**.
-
-## D. Windows prerequisites and install
-
-The NetPrint installer bundles the local Python application and its Python dependencies. It does **not** redistribute Wireshark or the Npcap kernel driver. Those are third-party system components with their own installer and licence terms. The installer offers a checked-by-default optional task that uses Windows Package Manager (`winget`) to launch the official Wireshark installer interactively; when Windows Package Manager is unavailable, it opens the official download page.
-
-For the Wireshark backend:
-
-1. Run `NetPrintAgentSetup.exe`. Leave **Install Wireshark and Npcap from the official package** checked if you do not already have them.
-2. In the Wireshark setup wizard, keep **Npcap** selected. If Wireshark is already installed without Npcap, modify/reinstall it with Npcap selected or install Npcap separately from <https://npcap.com/>.
-3. Launch **NetPrint Local Capture Agent** from the Start Menu or desktop after setup finishes.
-4. Approve the Windows UAC administrator prompt. The capture driver needs the relevant Windows permissions.
-5. Keep the agent's console window open. It prints a random pairing token. Do not share this token.
-
-For **Direct Scapy / Npcap**, Wireshark's GUI is not required, but Npcap is required. The agent detects Wireshark automatically when present, including registered custom install folders.
-
-## E. Start a live capture
-
-1. Open the deployed NetPrint HTTPS link in the same computer's Chrome or Edge browser.
-2. Go to **Live Wi-Fi Capture**.
-3. Paste the pairing token displayed in the local NetPrint Agent console, then click **Connect agent**.
-4. If Chrome/Edge asks for Local Network Access, allow this site to connect to devices on your local network. The request is from the secure `https://` Streamlit page to the local `127.0.0.1` agent.
-5. Choose **Wireshark / dumpcap** or **Direct Scapy / Npcap**.
-6. Select the correct interface. On a Windows Mobile Hotspot lab, select the adapter that is actually carrying hotspot traffic (commonly a `Local Area Connection*` adapter, not necessarily the Wi-Fi client adapter).
-7. Click **Start live capture**. Reconnect test devices to generate DHCP/ARP/mDNS evidence. Stop capture when finished.
-8. **Open in Wireshark** launches Wireshark on the selected interface when the Wireshark backend is selected and Wireshark is installed.
-
-The agent writes capture files and its pairing token under `%LOCALAPPDATA%\NetPrint`. It listens on loopback only; it is not a network server for other devices. The agent uses rules by default. To use a Random Forest model trained in the cloud app, download **Export trained model for Windows Agent** from the Upload PCAP page and copy `model.joblib` to `%LOCALAPPDATA%\NetPrint\models\model.joblib`, then restart the agent. Cloud and laptop model files are not synced automatically.
+- Frontend: `cd web && npm install && npm run build`
+- Backend: `python run.py` (default local API at `http://127.0.0.1:8000`)
+- Hosted/local agent: `python agent_entry.py` (local agent at `http://127.0.0.1:8765`)
 
 ## Important capture limitations
 
-- A normal Wi-Fi client adapter usually cannot see every other wireless client's unicast packets. Windows driver/adapter support for monitor mode varies. A Windows Mobile Hotspot or a mirrored switch port gives a better home-lab view.
-- Promiscuous mode is not the same as monitor mode. NetPrint does not bypass Wi-Fi encryption.
-- MAC randomization, encrypted DNS, TLS, QUIC, limited DHCP evidence and small training sets can reduce classification confidence.
-- `unknown` means the MAC is not in the saved baseline; it does not mean malicious.
-- Streamlit Community Cloud storage is ephemeral. The deployed app is suitable for a semester-project demonstration, but it is not a permanent database. Export important labels/results before the app restarts.
+- Live capture runs on the computer where NetPrint Agent is installed, not on Streamlit Cloud.
+- Wireshark mode requires Wireshark/dumpcap and Npcap on Windows. Direct mode requires Npcap.
+- The user must approve Npcap installation and Windows permissions. Installer does not silently install the capture driver.
+- Normal Wi-Fi client mode may not expose other clients' unicast traffic. A Windows Mobile Hotspot or mirrored switch port can provide better lab visibility.
+- Capture only networks you own or are authorized to test. NetPrint fingerprints observable metadata; it does not decrypt TLS or inspect encrypted payloads.
 
-## Local development (optional)
+## Runtime data
 
-```bash
-python -m venv .venv
-# Windows CMD:
-.venv\Scripts\activate
-pip install -r requirements.txt
-streamlit run streamlit_app.py
-```
-
-The original React/3D dashboard is still available for local use with its original FastAPI backend:
-
-```bash
-pip install -r requirements-agent.txt
-python run.py
-```
-
-That original local dashboard runs at `http://127.0.0.1:8000`. The cloud app entrypoint is `streamlit_app.py`.
+Agent capture files, labels, model, baseline, and token are stored under `%LOCALAPPDATA%\NetPrint` on Windows. Sample PCAPs are bundled read-only. Streamlit Cloud is only used to host the frontend shell and static assets; it is not used as a database.

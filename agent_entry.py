@@ -20,6 +20,7 @@ def configure_user_data() -> Path:
 
 
 DATA_DIR = configure_user_data()
+os.environ["NETPRINT_AGENT_MODE"] = "1"
 from agent_server import app, get_or_create_token  # noqa: E402
 
 
@@ -29,7 +30,7 @@ def main() -> None:
     print("NETPRINT LOCAL CAPTURE AGENT")
     print("Keep this window open while using Live Capture in your browser.")
     print("Local address: http://127.0.0.1:8765")
-    print("Pairing token (paste into the NetPrint Live Capture panel):")
+    print("Pairing token (paste into the hosted NetPrint connection panel):")
     print(token)
     print("Data folder:", DATA_DIR)
     print("Press Ctrl+C to stop the agent.")

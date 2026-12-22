@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#050914" />
+  <title>NetPrint · Home-Lab Network Fingerprinter</title>
+  <link rel="stylesheet" crossorigin href="./assets/index-BNIxNLYd.css">
+</head>
+<body>
+  <div id="root"></div>
+  <style>
+  html, body, #root { margin:0; min-height:100%; background:#050914; }
+  #np-agent-gate { position:fixed; z-index:999999; inset:0; display:flex; align-items:center; justify-content:center;
+    padding:22px; background:rgba(2,6,16,.88); backdrop-filter:blur(12px); color:#eaf1fb;
+    font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+  #np-agent-gate[hidden] { display:none !important; }
+  #np-agent-gate .panel { width:min(560px,100%); box-sizing:border-box; padding:28px; border:1px solid rgba(94,125,170,.38);
+    border-radius:20px; background:linear-gradient(145deg,#101c32,#09111f); box-shadow:0 24px 90px rgba(0,0,0,.5); }
+  #np-agent-gate .brand { color:#55d9ef; font-size:12px; font-weight:800; letter-spacing:.22em; text-transform:uppercase; }
+  #np-agent-gate h1 { margin:10px 0 8px; font-size:26px; line-height:1.2; }
+  #np-agent-gate p { color:#a8b8ce; line-height:1.6; font-size:14px; }
+  #np-agent-gate .steps { margin:18px 0; padding:14px 16px; background:rgba(77,112,161,.12); border:1px solid rgba(105,135,180,.2); border-radius:12px; }
+  #np-agent-gate .steps div { margin:6px 0; color:#c7d4e5; font-size:13px; }
+  #np-agent-gate input { display:block; width:100%; box-sizing:border-box; margin:12px 0; padding:13px 14px; color:#eef5ff;
+    background:#07101e; border:1px solid #344966; border-radius:10px; outline:none; font-size:14px; }
+  #np-agent-gate button { width:100%; padding:13px 16px; color:#03111a; background:#45d3e8; border:0; border-radius:10px; font-weight:800; cursor:pointer; }
+  #np-agent-gate button:disabled { opacity:.55; cursor:wait; }
+  #np-agent-gate a { color:#68dced; text-decoration:none; font-weight:700; }
+  #np-agent-gate #np-status { min-height:20px; margin-top:12px; font-size:13px; color:#9db1ca; }
+  #np-agent-gate #np-status.error { color:#ff9da8; }
+  #np-agent-gate .hint { font-size:11px; color:#778ba5; margin-top:12px; }
+</style>
+<div id="np-agent-gate">
+  <section class="panel">
+    <div class="brand">NETPRINT · LOCAL AGENT</div>
+    <h1>Connect your Windows laptop</h1>
+    <p>The original 3D dashboard is ready. Connect the local agent so NetPrint can read the bundled demo captures, analyse PCAP files, and access your Wi-Fi adapters.</p>
+    <div class="steps">
+      <div><b>1.</b> <a href="https://github.com/hanzalamaw/netprint/releases/latest/download/NetPrintAgentSetup.exe" target="_blank" rel="noopener">Download NetPrint Agent for Windows 10/11</a></div>
+      <div><b>2.</b> Install it. Keep “Wireshark + Npcap” selected if they are not already installed.</div>
+      <div><b>3.</b> Launch NetPrint Agent. Copy the pairing token displayed in its console window.</div>
+    </div>
+    <label for="np-token" style="display:block;color:#a8b8ce;font-size:12px;font-weight:700;letter-spacing:.08em">LOCAL AGENT PAIRING TOKEN</label>
+    <input id="np-token" type="password" autocomplete="off" placeholder="Paste the token from NetPrint Agent">
+    <button id="np-connect" type="button">Connect to local agent</button>
+    <div id="np-status" role="status">The agent must be running on this same laptop.</div>
+    <div class="hint">Your pairing token is stored in this browser tab only. NetPrint captures only networks you own or are authorized to test.</div>
+  </section>
+</div>
+<script>
+(() => {
+  const API = 'http://127.0.0.1:8765';
+  const TOKEN_KEY = 'netprint_local_agent_token';
+  const nativeFetch = window.fetch.bind(window);
+  const token = () => sessionStorage.getItem(TOKEN_KEY) || '';
+
+  // The original React frontend already uses /api/*; redirect those requests to
+  // the Windows agent while preserving all existing methods and FormData bodies.
+  window.fetch = function(input, init) {
+    init = init || {};
+    const raw = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+    if (raw.startsWith('/api/')) {
+      const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
+      const currentToken = token();
+      if (currentToken) headers.set('X-NetPrint-Token', currentToken);
+      return nativeFetch(API + raw, {
+        ...init,
+        headers,
+        cache: 'no-store',
+        targetAddressSpace: 'loopback'
+      });
+    }
+    return nativeFetch(input, init);
+  };
+
+  const gate = document.getElementById('np-agent-gate');
+  const field = document.getElementById('np-token');
+  const button = document.getElementById('np-connect');
+  const status = document.getElementById('np-status');
+  const setStatus = (message, error) => {
+    status.textContent = message;
+    status.className = error ? 'error' : '';
+  };
+
+  async function testAgent(suppliedToken) {
+    const health = await nativeFetch(API + '/health', {
+      cache: 'no-store', targetAddressSpace: 'loopback'
+    });
+    if (!health.ok) throw new Error('The local NetPrint Agent did not respond.');
+    const result = await nativeFetch(API + '/api/captures', {
+      cache: 'no-store', targetAddressSpace: 'loopback',
+      headers: { 'X-NetPrint-Token': suppliedToken }
+    });
+    if (result.status === 401) throw new Error('That pairing token was not accepted. Copy it again from the NetPrint Agent window.');
+    if (!result.ok) throw new Error('The agent responded, but the API check failed (' + result.status + ').');
+    return health.json();
+  }
+
+  async function connect(suppliedToken, isManual) {
+    button.disabled = true;
+    setStatus('Connecting to the local Windows agent…');
+    try {
+      const info = await testAgent(suppliedToken);
+      sessionStorage.setItem(TOKEN_KEY, suppliedToken);
+      setStatus('Connected to NetPrint Agent v' + (info.version || '1.0.0') + '. Loading the 3D dashboard…');
+      if (isManual) {
+        window.location.reload();
+      } else {
+        gate.hidden = true;
+      }
+    } catch (err) {
+      sessionStorage.removeItem(TOKEN_KEY);
+      gate.hidden = false;
+      setStatus(err && err.message ? err.message : 'Could not connect. Check browser Local Network permission.', true);
+      button.disabled = false;
+    }
+  }
+
+  button.addEventListener('click', () => {
+    const value = field.value.trim();
+    if (!value) { setStatus('Paste the pairing token printed by NetPrint Agent.', true); return; }
+    connect(value, true);
+  });
+  field.addEventListener('keydown', (event) => { if (event.key === 'Enter') button.click(); });
+
+  const saved = token();
+  if (saved) connect(saved, false);
+  else gate.hidden = false;
+})();
+</script>
+
+  <script type="module" crossorigin src="./assets/index-DjY9cFIr.js"></script>
+</body>
+</html>

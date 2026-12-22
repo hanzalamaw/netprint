@@ -1,0 +1,1 @@
+This is the production build of the original React + Three.js frontend in web/src. Keep it in sync after rebuilding web/dist. The HTML bootstrap only adds the local-agent connection gate and rewrites /api calls to the local Windows agent.
